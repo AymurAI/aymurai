@@ -323,6 +323,10 @@ Describe 'Ejecución como script' {
     }
 
     It 'termina con código 1 y no toca nada ante una URL inválida' {
+        # Windows PowerShell 5.1 convierte el stderr redirigido de un proceso hijo en
+        # errores, y con 'Stop' (como en GitHub Actions) eso cortaría el test antes de
+        # leer el código de salida, que es lo que importa acá.
+        $ErrorActionPreference = 'Continue'
         & $script:Shell -NoProfile -NonInteractive -File $script:ScriptPath -Url 'ftp://x' -Scope CurrentUser 2>$null |
             Out-Null
         $LASTEXITCODE | Should -Be 1
