@@ -9,6 +9,7 @@ Operational documentation for AymurAI `v2.0.0`.
 - Configuration reference: [configuration/README.md](configuration/README.md)
 - Internal database schema: [database/README.md](database/README.md)
 - Frontend development and packaging: [../frontend/README.md](../frontend/README.md)
+- Desktop shortcut on Windows clients (GPO, Ansible, lab): [../deploy/windows-shortcut/README.md](../deploy/windows-shortcut/README.md)
 
 ## Workflows
 - Pipelines index: [pipelines/README.md](pipelines/README.md)

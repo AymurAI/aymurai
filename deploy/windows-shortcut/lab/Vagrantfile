@@ -1,0 +1,101 @@
+# -*- mode: ruby -*-
+# Laboratorio que reproduce el escenario del PJCABA:
+#
+#   host (Linux)      192.168.56.1   servidor HTTPS de prueba (server/compose.yml)
+#   dc01 (WS 2022)    192.168.56.10  dominio lab.test: AD DS, DNS, GPO, NETLOGON
+#   cli01 (Win 11)    192.168.56.21  PC cliente unida al dominio, en OU=Equipos
+#
+# Cada VM ocupa ~15-20 GB en su pool de libvirt; con LAB_DC_POOL y
+# LAB_CLIENT_POOL se pueden repartir entre discos.
+#
+# Uso: ver ../README.es.md, sección "Laboratorio". Siempre con --no-parallel:
+# cli01 necesita que dc01 ya sea controlador de dominio.
+#
+# Las cajas (gusztavvargadr/*) se arman con las versiones de evaluación gratuitas
+# de Microsoft, se actualizan cada pocos meses y están para libvirt y VirtualBox.
+# Se pueden cambiar con LAB_SERVER_BOX / LAB_CLIENT_BOX.
+
+LAB_NET = ENV.fetch("LAB_NET", "192.168.56")
+DC_IP = "#{LAB_NET}.10"
+CLIENT_IP = "#{LAB_NET}.21"
+HOST_IP = "#{LAB_NET}.1"
+DOMAIN = "lab.test"
+DOMAIN_DN = "DC=lab,DC=test"
+CLIENT_OU = "OU=Equipos,#{DOMAIN_DN}"
+APP_URL = "https://aymurai.lab.test:8443"
+# Contraseña del administrador del dominio de laboratorio (solo para estas VMs).
+ADMIN_PASSWORD = ENV.fetch("LAB_ADMIN_PASSWORD", "Lab-Aymurai-2026!") # gitleaks:allow
+SERVER_BOX = ENV.fetch("LAB_SERVER_BOX", "gusztavvargadr/windows-server-2022-standard")
+CLIENT_BOX = ENV.fetch("LAB_CLIENT_BOX", "gusztavvargadr/windows-11")
+# En diciembre de 2026 las versiones 2607.x no tienen el archivo para libvirt
+# publicado (404): se fija la última que sí lo tiene.
+SERVER_BOX_VERSION = ENV.fetch("LAB_SERVER_BOX_VERSION", "2601.0.0")
+CLIENT_BOX_VERSION = ENV.fetch("LAB_CLIENT_BOX_VERSION", "2601.0.0")
+
+DEPLOY = File.expand_path("..", __dir__)
+CA_CERT = File.join(__dir__, "server", "certs", "ca.crt")
+
+Vagrant.configure("2") do |config|
+  config.vm.communicator = "winrm"
+  config.vm.guest = :windows
+  config.vm.boot_timeout = 1800
+  config.winrm.timeout = 1800
+  config.winrm.max_tries = 60
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  config.vm.provider :libvirt do |v|
+    v.memory = 4096
+    v.cpus = 2
+  end
+  config.vm.provider :virtualbox do |v|
+    v.memory = 4096
+    v.cpus = 2
+    v.gui = false
+  end
+
+  config.vm.define "dc01" do |dc|
+    dc.vm.box = SERVER_BOX
+    # Entre la promoción a DC y el reinicio, la autenticación NTLM por WinRM se
+    # cuelga (Netlogon detenido) y Vagrant no puede reiniciar la VM. Basic sobre
+    # HTTP funciona antes y después; aceptable en esta red aislada de laboratorio.
+    dc.winrm.transport = :plaintext
+    dc.winrm.basic_auth_only = true
+    dc.vm.box_version = SERVER_BOX_VERSION
+    dc.vm.hostname = "dc01"
+    dc.vm.network "private_network", ip: DC_IP
+    dc.vm.provider(:libvirt) { |v| v.storage_pool_name = ENV.fetch("LAB_DC_POOL", "default") }
+
+    dc.vm.provision "rearm", type: "shell", path: "provision/eval-rearm.ps1", reboot: true
+    dc.vm.provision "promote", type: "shell", path: "provision/dc-promote.ps1",
+      args: ["-Domain", DOMAIN, "-AdminPassword", ADMIN_PASSWORD], reboot: true
+
+    ["Install-AymuraiShortcut.ps1", "aymurai.ico", "gpo/New-AymuraiStartupGpo.ps1"].each do |file|
+      dc.vm.provision "file", source: File.join(DEPLOY, file),
+        destination: "C:/lab/deploy/#{file}"
+    end
+    dc.vm.provision "admins", type: "shell", path: "provision/dc-admins.ps1"
+    dc.vm.provision "configure", type: "shell", path: "provision/dc-configure.ps1",
+      args: ["-HostIp", HOST_IP, "-AppUrl", APP_URL, "-ClientOu", CLIENT_OU,
+             "-UserPassword", ADMIN_PASSWORD]
+  end
+
+  config.vm.define "cli01" do |cli|
+    cli.vm.box = CLIENT_BOX
+    cli.vm.box_version = CLIENT_BOX_VERSION
+    cli.vm.hostname = "cli01"
+    cli.vm.network "private_network", ip: CLIENT_IP
+    cli.vm.provider(:libvirt) { |v| v.storage_pool_name = ENV.fetch("LAB_CLIENT_POOL", "default") }
+
+    cli.vm.provision "rearm", type: "shell", path: "provision/eval-rearm.ps1", reboot: true
+    cli.vm.provision "file", source: CA_CERT, destination: "C:/lab/lab-ca.crt"
+    ["Install-AymuraiShortcut.ps1", "aymurai.ico", "lab/verify/Assert-AymuraiClient.ps1"].each do |file|
+      cli.vm.provision "file", source: File.join(DEPLOY, file),
+        destination: "C:/lab/#{File.basename(file)}"
+    end
+    cli.vm.provision "join", type: "shell", path: "provision/client-join.ps1",
+      args: ["-DcIp", DC_IP, "-Domain", DOMAIN, "-OuPath", CLIENT_OU,
+             "-JoinPassword", ADMIN_PASSWORD], reboot: true
+    cli.vm.provision "rdp", type: "shell", path: "provision/client-rdp.ps1",
+      args: ["-Domain", DOMAIN]
+  end
+end

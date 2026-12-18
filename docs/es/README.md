@@ -9,6 +9,7 @@ Documentación operativa de AymurAI `v2.0.0`.
 - Referencia de configuración: [configuration/README.md](configuration/README.md)
 - Esquema de base de datos interna: [database/README.md](database/README.md)
 - Desarrollo y empaquetado del frontend: [../../frontend/README.md](../../frontend/README.md)
+- Acceso directo en las PC Windows (GPO, Ansible, laboratorio): [../../deploy/windows-shortcut/README.es.md](../../deploy/windows-shortcut/README.es.md)
 
 ## Flujos
 - Índice de pipelines: [pipelines/README.md](pipelines/README.md)

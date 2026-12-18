@@ -1,0 +1,62 @@
+# Despliega el acceso directo a AymurAI en PC Windows por WinRM, sin GPO.
+# Útil cuando no hay dominio, para una prueba piloto, o desde el laboratorio.
+#
+#   ansible-galaxy collection install ansible.windows
+#   pip install pywinrm
+#   ansible-playbook -i inventory.lab.yml deploy-shortcut.yml
+#   ansible-playbook -i inventory.lab.yml deploy-shortcut.yml -e aymurai_state=absent
+#
+# Variables (en el inventario o con -e): aymurai_url, aymurai_browser, aymurai_state.
+- name: Acceso directo a AymurAI en el escritorio de Windows
+  hosts: aymurai_clients
+  gather_facts: false
+  vars:
+    # Nombres internos con "_": así el inventario y -e pueden definir aymurai_*
+    # sin que el playbook los pise (las vars del play tienen más precedencia
+    # que las del inventario).
+    _aymurai_url: "{{ aymurai_url | default('https://aymurai2.jusbaires.gob.ar') }}"
+    _aymurai_browser: "{{ aymurai_browser | default('Auto') }}"
+    _aymurai_state: "{{ aymurai_state | default('present') }}"
+    _aymurai_powershell: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
+  tasks:
+    - name: Desplegar desde una carpeta temporal privada
+      block:
+        # La carpeta temporal del usuario administrador de la conexión: un usuario
+        # estándar no puede escribir ahí ni reemplazar el script antes de que se ejecute.
+        - name: Carpeta temporal privada
+          ansible.windows.win_tempfile:
+            state: directory
+            prefix: aymurai-
+          register: aymurai_tmp
+          changed_when: false  # carpeta transitoria: no es un cambio en la PC
+
+        - name: Copiar script e ícono
+          ansible.windows.win_copy:
+            src: '{{ playbook_dir }}/../{{ item }}'
+            dest: '{{ aymurai_tmp.path }}\{{ item }}'
+          loop:
+            - Install-AymuraiShortcut.ps1
+            - aymurai.ico
+          changed_when: false
+
+        - name: Instalar o quitar el acceso directo
+          ansible.windows.win_command: >-
+            {{ _aymurai_powershell }} "{{ aymurai_tmp.path }}\Install-AymuraiShortcut.ps1"
+            -Url "{{ _aymurai_url }}" -Browser {{ _aymurai_browser }}
+            {{ '-Uninstall' if _aymurai_state == 'absent' else '' }}
+          register: aymurai_result
+          changed_when: aymurai_result.stdout is search('^CHANGED', multiline=True)
+
+        - name: Verificar que el acceso quedó al día
+          when: _aymurai_state == 'present'
+          ansible.windows.win_command: >-
+            {{ _aymurai_powershell }} "{{ aymurai_tmp.path }}\Install-AymuraiShortcut.ps1"
+            -Url "{{ _aymurai_url }}" -Browser {{ _aymurai_browser }} -Status
+          changed_when: false
+      always:
+        - name: Borrar la carpeta temporal
+          when: aymurai_tmp.path is defined
+          ansible.windows.win_file:
+            path: '{{ aymurai_tmp.path }}'
+            state: absent
+          changed_when: false

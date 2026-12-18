@@ -1,0 +1,14 @@
+# Plantilla de inventario para PC reales. WinRM debe estar habilitado en las PC
+# (lo hace IT, por ejemplo por GPO) y la cuenta debe ser administradora local.
+#   ansible-playbook -i inventory.yml deploy-shortcut.yml --ask-vault-pass
+aymurai_clients:
+  hosts:
+    pc-ejemplo-01.jusbaires.gob.ar:
+    pc-ejemplo-02.jusbaires.gob.ar:
+  vars:
+    ansible_connection: winrm
+    ansible_port: 5986
+    ansible_winrm_scheme: https
+    ansible_winrm_transport: kerberos
+    ansible_user: usuario-de-despliegue@JUSBAIRES.GOB.AR
+    ansible_password: '{{ vault_aymurai_deploy_password }}'

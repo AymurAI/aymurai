@@ -1,0 +1,14 @@
+# Inventario del laboratorio (../lab). Las credenciales son las de las cajas de
+# Vagrant; para producción, usar un inventario propio con Ansible Vault.
+aymurai_clients:
+  hosts:
+    cli01:
+      ansible_host: 192.168.56.21
+  vars:
+    aymurai_url: https://aymurai.lab.test:8443
+    ansible_connection: winrm
+    ansible_port: 5985
+    ansible_winrm_scheme: http
+    ansible_winrm_transport: ntlm
+    ansible_user: vagrant
+    ansible_password: vagrant # gitleaks:allow

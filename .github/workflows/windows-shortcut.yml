@@ -1,0 +1,62 @@
+name: windows-shortcut
+
+# Pester + PSScriptAnalyzer for deploy/windows-shortcut. Runs on Windows under
+# both shells the script meets in the field: Windows PowerShell 5.1 (GPO startup
+# scripts) and PowerShell 7. The .lnk tests need Windows COM, so they only run here.
+
+on:
+  push:
+    branches: [main, dev, 'feat/windows-*']
+    paths: ['deploy/windows-shortcut/**', '.github/workflows/windows-shortcut.yml']
+  pull_request:
+    paths: ['deploy/windows-shortcut/**', '.github/workflows/windows-shortcut.yml']
+  workflow_call:
+
+concurrency:
+  group: windows-shortcut-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pester (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: deploy/windows-shortcut
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Pester and PSScriptAnalyzer
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Pester -RequiredVersion 5.7.1 -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.23.0 -Scope CurrentUser -Force
+
+      # Only the shipped scripts: lab/ provisioning uses plaintext lab passwords on purpose.
+      - name: Lint
+        run: |
+          $issues = @('Install-AymuraiShortcut.ps1', 'gpo/New-AymuraiStartupGpo.ps1') |
+            ForEach-Object { Invoke-ScriptAnalyzer -Path $_ -Settings ./PSScriptAnalyzerSettings.psd1 }
+          $issues | Format-Table -AutoSize RuleName, ScriptName, Line, Message | Out-String -Width 200
+          if ($issues) { exit 1 }
+
+      - name: Test
+        run: |
+          Import-Module Pester -RequiredVersion 5.7.1
+          $config = New-PesterConfiguration
+          $config.Run.Path = './tests'
+          $config.Run.Exit = $true
+          $config.Output.Verbosity = 'Detailed'
+          Invoke-Pester -Configuration $config

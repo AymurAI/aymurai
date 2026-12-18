@@ -1,0 +1,15 @@
+# Servidor de laboratorio que hace las veces de https://aymurai2.jusbaires.gob.ar.
+# Sirve una página mínima y el favicon por HTTPS en el puerto 8443 del host, que
+# las VMs alcanzan en 192.168.56.1. Para probar contra AymurAI real, reemplazar
+# `root` por un `proxy_pass` al servicio del docker-compose principal.
+services:
+  aymurai-lab:
+    image: nginx:1.27-alpine
+    ports:
+      - "8443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+      - ../../aymurai.ico:/usr/share/nginx/html/favicon.ico:ro
+      - ./certs:/etc/nginx/certs:ro
+    restart: unless-stopped
